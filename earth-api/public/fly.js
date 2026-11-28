@@ -36,6 +36,27 @@
   // ---------- map styles ----------
   const OFM = "https://tiles.openfreemap.org";
   const STYLES = {
+    // Only shapes generated from the map data: plain ground, blue water and 3D buildings.
+    // No photos, no roads and no text.
+    world: {
+      version: 8,
+      sources: {
+        openmaptiles: { type: "vector", url: `${OFM}/planet`, attribution: "© OpenStreetMap contributors, OpenFreeMap" },
+      },
+      layers: [
+        { id: "ground", type: "background", paint: { "background-color": "#9cc57a" } },
+        { id: "water", type: "fill", source: "openmaptiles", "source-layer": "water", paint: { "fill-color": "#4f9fdc" } },
+        { id: "rivers", type: "line", source: "openmaptiles", "source-layer": "waterway",
+          paint: { "line-color": "#4f9fdc", "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1, 14, 4, 18, 14] } },
+        { id: "buildings-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 13,
+          paint: {
+            "fill-extrusion-color": ["interpolate", ["linear"], ["coalesce", ["get", "render_height"], 8], 0, "#f4f1ea", 60, "#e6ddcc", 200, "#d8c6a8"],
+            "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
+            "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+            "fill-extrusion-opacity": 0.95,
+          } },
+      ],
+    },
     streets: `${OFM}/styles/liberty`,
     satellite: {
       version: 8,
@@ -64,7 +85,7 @@
       start = { name: params.get("name") || "Your spot", sub: "From the map", lat, lon, heading: 0, alt: null };
     }
   }
-  let styleName = "satellite"; // real photos by default, like the main map's Satellite view
+  let styleName = "world"; // generated 3D world by default: ground, water and buildings only
   let mode = "free";
   let camMode = 0; // 0 chase, 1 far chase, 2 cockpit
   const plane = { lat: 0, lon: 0, alt: 300, heading: 0, pitch: 0, roll: 0, speed: 90 };
@@ -104,12 +125,12 @@
     }
     map.setTerrain({ source: "dem", exaggeration: 1 });
     // Shade the slopes so hills and mountains look 3D on the colorful street map too.
-    if (!map.getSource("hills") && styleName === "streets") {
+    if (!map.getSource("hills") && styleName !== "satellite") {
       map.addSource("hills", { type: "raster-dem", encoding: "terrarium", tileSize: 256, maxzoom: 15,
         tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"] });
     }
-    if (!map.getLayer("hillshade") && styleName === "streets") { // photos already have real shadows
-      const firstSymbol = map.getStyle().layers.find((l) => l.type === "symbol" || l.id === "labels")?.id;
+    if (!map.getLayer("hillshade") && styleName !== "satellite") { // photos already have real shadows
+      const firstSymbol = map.getStyle().layers.find((l) => l.type === "symbol" || l.id === "labels" || l.id === "water")?.id;
       map.addLayer({ id: "hillshade", type: "hillshade", source: "hills",
         paint: { "hillshade-exaggeration": 0.45, "hillshade-shadow-color": "#2f4a3a", "hillshade-highlight-color": "#fffbe8", "hillshade-accent-color": "#5b6b4a" } }, firstSymbol);
     }
