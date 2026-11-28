@@ -389,7 +389,7 @@ function buildWater(map) {
 const trafficGroup = new THREE.Group();
 scene.add(trafficGroup);
 const traffic = new Map(); // id -> { info, base, vel, cur, heading, obj, label }
-let trafficBusy = false, trafficAt = 0;
+let trafficBusy = false, trafficAt = 0, trafficFailed = false;
 const M_PER_DEG = 111320;
 
 function lengthFor(f) {
@@ -454,7 +454,8 @@ async function refreshTraffic() {
       Object.assign(a, { info: f, base, vel, targetHeading: f.heading });
     }
     for (const [id, a] of traffic) if (!ids.has(id)) { trafficGroup.remove(a.obj); a.label?.remove(); traffic.delete(id); }
-  } catch (e) { console.warn("air traffic:", e.message); }
+    trafficFailed = false;
+  } catch (e) { trafficFailed = true; console.warn("air traffic:", e.message); }
   finally { trafficBusy = false; trafficAt = performance.now(); }
 }
 function clearTraffic() {
@@ -627,6 +628,7 @@ window.EarthFlight3D = {
   },
   trafficCount: () => traffic.size,
   trafficChecked: () => trafficAt > 0,
+  trafficFailed: () => trafficFailed,
   // Returns the callsign of a real plane you flew into, or null.
   hitTraffic(lon, lat, alt) {
     for (const a of traffic.values()) {

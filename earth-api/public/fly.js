@@ -650,7 +650,7 @@
     $("gAgl").textContent = travel === "walk" ? (swimming ? "Swimming" : agl > 1.5 ? `${agl} m` : "On foot") : `${agl.toLocaleString()} m`;
     $("gAgl").classList.toggle("warn", travel === "plane" && agl < 40);
     const n = window.EarthFlight3D?.trafficCount?.() || 0;
-    $("gTraffic").textContent = !$("trafficToggle").checked ? "off" : n ? `${n} nearby` : window.EarthFlight3D?.trafficChecked?.() ? "none nearby" : "searching…";
+    $("gTraffic").textContent = !$("trafficToggle").checked ? "off" : n ? `${n} nearby` : window.EarthFlight3D?.trafficFailed?.() ? "unavailable" : window.EarthFlight3D?.trafficChecked?.() ? "none nearby" : "searching…";
     if (performance.now() - lastLookup > (travel === "walk" ? 5000 : 7000)) lookupPlace();
   }
 

@@ -244,6 +244,7 @@ test("flights: live aircraft near a point", async () => {
   ] };
   const r = (await get("/api/flights?lat=40.7&lon=-74.0&radius=60")).body;
   assert.equal(seen.at(-1).pathname, "/v2/lat/40.7/lon/-74/dist/32");
+  assert.match(r.source, /adsb\.lol/);
   assert.equal(r.count, 3); // stale and position-less aircraft are dropped
   const ual = r.flights.find((f) => f.id === "a445f3");
   assert.equal(ual.callsign, "UAL1965");
@@ -254,4 +255,25 @@ test("flights: live aircraft near a point", async () => {
   assert.equal(taxiing.onGround, true);
   assert.equal(taxiing.altitudeM, 0);
   assert.ok(r.flights[0].distanceKm <= r.flights[1].distanceKm);
+});
+
+test("flights: falls back to another feed when one refuses", async () => {
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    seen.push(u);
+    if (u.host === "api.adsb.lol") return new Response("slow down", { status: 429 });
+    if (u.host === "api.airplanes.live") return new Response(JSON.stringify({ ac: [{ hex: "b1", flight: "AAL10", alt_baro: 3000, gs: 200, track: 90, lat: 51.5, lon: -0.1, seen_pos: 1 }] }));
+    return new Response("{}", { status: 500 });
+  };
+  try {
+    const r = (await get("/api/flights?lat=51.51&lon=-0.12&radius=30")).body;
+    assert.equal(r.count, 1);
+    assert.equal(r.flights[0].callsign, "AAL10");
+    assert.match(r.source, /airplanes\.live/);
+    assert.equal(seen.at(-1).pathname, "/v2/point/51.5/-0.1/16"); // rounded to share the cache
+    const again = (await get("/api/flights?lat=51.52&lon=-0.11&radius=30")).body; // same area, cached
+    assert.equal(again.count, 1);
+    assert.equal(seen.at(-1).pathname, "/v2/point/51.5/-0.1/16");
+  } finally { globalThis.fetch = saved; }
 });

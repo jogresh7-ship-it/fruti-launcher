@@ -558,15 +558,44 @@ route("/country", "Facts about a country: capital, population, area, region, fla
     maxAge: 86400,
   }));
 
+// Live aircraft come from free community ADS-B feeds that all use the same format. They limit
+// how often one address may ask (Cloudflare's shared addresses hit adsb.lol's limit quickly),
+// so we try them in turn and keep each answer for a few seconds per area.
+const AIRCRAFT_FEEDS = [
+  { name: "adsb.lol (ODbL)", url: (lat, lon, nm) => `https://api.adsb.lol/v2/lat/${lat}/lon/${lon}/dist/${nm}` },
+  { name: "airplanes.live", url: (lat, lon, nm) => `https://api.airplanes.live/v2/point/${lat}/${lon}/${nm}` },
+  { name: "adsb.fi", url: (lat, lon, nm) => `https://opendata.adsb.fi/api/v2/lat/${lat}/lon/${lon}/dist/${nm}` },
+];
+const aircraftCache = new Map();
+async function liveAircraft(lat, lon, nm) {
+  const key = `${lat},${lon},${nm}`;
+  const hit = aircraftCache.get(key);
+  if (hit && Date.now() - hit.t < 8000) return hit.data;
+  let lastError = null;
+  for (const feed of AIRCRAFT_FEEDS) {
+    try {
+      const data = await getJson(feed.url(lat, lon, nm), 8000);
+      if (!Array.isArray(data.ac || data.aircraft)) throw new ApiError(502, `${feed.name} sent no aircraft list.`);
+      data.source = feed.name;
+      if (aircraftCache.size > 500) aircraftCache.clear();
+      aircraftCache.set(key, { t: Date.now(), data });
+      return data;
+    } catch (err) { lastError = err; }
+  }
+  throw lastError || new ApiError(502, "No live aircraft feed answered.");
+}
+
 route("/flights", "Live airplanes near a point: position, altitude, speed, heading, flight number. Data: adsb.lol (ADS-B).",
   "/flights?lat=40.64&lon=-73.78&radius=50", async (p) => {
-    const { lat, lon } = latLon(p);
+    const exact = latLon(p);
+    // Round to ~5 km so players near each other share one upstream request.
+    const lat = Math.round(exact.lat * 20) / 20, lon = Math.round(exact.lon * 20) / 20;
     const radiusKm = num(p, "radius", { min: 1, max: 460, fallback: 50 });
     const limit = num(p, "limit", { min: 1, max: 300, fallback: 100 });
     const nm = Math.max(1, Math.round(radiusKm / 1.852));
-    const d = await getJson(`https://api.adsb.lol/v2/lat/${lat}/lon/${lon}/dist/${nm}`, 12000);
+    const d = await liveAircraft(lat, lon, nm);
     const FT = 0.3048, KT = 1.852;
-    const flights = (d.ac || [])
+    const flights = (d.ac || d.aircraft || [])
       .filter((a) => Number.isFinite(a.lat) && Number.isFinite(a.lon))
       .map((a) => {
         const onGround = a.alt_baro === "ground";
@@ -588,7 +617,7 @@ route("/flights", "Live airplanes near a point: position, altitude, speed, headi
       .sort((a, b) => a.distanceKm - b.distanceKm)
       .slice(0, limit);
     return {
-      body: { count: flights.length, at: new Date().toISOString(), flights, source: "adsb.lol, community ADS-B data (ODbL)" },
+      body: { count: flights.length, at: new Date().toISOString(), flights, source: `${d.source}, community ADS-B data` },
       maxAge: 5,
     };
   });
