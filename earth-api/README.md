@@ -24,6 +24,10 @@ Map data: [OpenFreeMap](https://openfreemap.org) and © OpenStreetMap contributo
 
 - Take off over New York, Paris, Dubai, Tokyo, San Francisco, London, Rio, the Swiss Alps or the Grand Canyon. You can also search any town or landmark, or click **Fly from here** on the main map.
 - You fly a 3D Airbus A340. The default **3D World** look is generated only from map data: plain ground with shaded hills, blue water and 3D buildings, with no photos, roads or text. Satellite photos and the colorful Streets map are in the menu too. Both have 3D buildings, and the mountains are real terrain.
+- Three ways to explore: **fly a plane**, **walk** in first person (mouse look, run, jump, swim, walls stop you), or a **free camera** that goes anywhere.
+- **Real air traffic:** live planes from ADS-B data (`/api/flights`, via adsb.lol) fly around you at their real positions, heights and headings, labeled with their flight numbers. Fly into one and you crash.
+- **Realistic water** over real seas, lakes and rivers: moving waves, sky reflections and sun glints.
+- **Cleaned terrain:** the raw elevation tiles contain sea-floor depths, 1,600 m pits and city blocks baked in as fake hills. Each tile is cleaned in the browser before use: below sea level becomes sea level, and narrow lumps on flat ground are removed, while mountains keep every ridge.
 - Real forests and parks fill with 3D trees, and Paris has a 3D Eiffel Tower you can fly under. Trees and the tower are obstacles too.
 - The 3D models live in `public/models/` and need the page served over http (`node server.js` or a host). When it's opened straight from disk, the game falls back to a flat plane picture without trees or the tower. Model credits are in `CREDITS.md`.
 - If you hit a building, a mountain or the water, you crash. **Checkpoint race** mode sets 8 glowing beacons to fly through, and your best time for each city is saved.

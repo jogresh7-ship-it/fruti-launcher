@@ -116,6 +116,16 @@
   .beacon .beam { flex: 1; width: 10px; border-radius: 6px; background: linear-gradient(180deg, rgba(255,214,0,0), rgba(255,190,0,.95)); box-shadow: 0 0 18px 6px rgba(255,190,0,.55); animation: pulse 1.2s ease-in-out infinite; }
   .beacon .ring { width: 34px; height: 34px; border-radius: 50%; border: 4px solid #ffd000; box-shadow: 0 0 12px #ffb000; background: rgba(255,208,0,.25); }
   @keyframes pulse { 50% { opacity: .55; } }
+  [hidden] { display: none !important; }
+  .toggle { display: flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }
+  .toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .toggle small { color: var(--hud-muted); }
+  #lookHint { top: 50%; left: 50%; transform: translate(-50%, 60px); font-size: 14px; }
+  body[data-travel="walk"] #gauges, body[data-travel="cam"] #gauges { opacity: .9; }
+  #labels { position: fixed; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+  .plabel { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font: 600 12px/1.3 system-ui, sans-serif;
+    color: #fff; background: rgba(10, 22, 34, .6); border-radius: 6px; padding: 2px 6px; }
+  .plabel small { font-weight: 400; opacity: .8; }
 </style>
 </head>
 <body class="inmenu">
@@ -145,7 +155,10 @@
   <span>Speed</span><b id="gSpeed">0 km/h</b>
   <span>Altitude</span><b id="gAlt">0 m</b>
   <span>Above ground</span><b id="gAgl">0 m</b>
+  <span>Air traffic</span><b id="gTraffic">–</b>
 </div>
+<div class="hud" id="lookHint" hidden>🖱️ Click the world to look around with the mouse</div>
+<div id="labels" aria-hidden="true"></div>
 <div class="hud" id="help"><kbd>←</kbd><kbd>→</kbd> turn · <kbd>↑</kbd><kbd>↓</kbd> climb / dive · <kbd>Shift</kbd> boost · <kbd>Space</kbd> slow · <kbd>C</kbd> camera · <kbd>Esc</kbd> pause</div>
 <div class="hud" id="toast"></div>
 <button id="pauseBtn" type="button" aria-label="Pause">⏸</button>
@@ -176,6 +189,16 @@
       <button class="chip" type="button" data-style="satellite" aria-pressed="false">🛰️ Satellite<small>Real photos: trees, roofs, water</small></button>
       <button class="chip" type="button" data-style="streets" aria-pressed="false">🏙️ Streets 3D<small>Colorful roads, parks, buildings</small></button>
     </div>
+
+    <h2>How do you want to explore?</h2>
+    <div class="row" id="travelRow">
+      <button class="chip" type="button" data-travel="plane" aria-pressed="true">✈️ Fly a plane<small>Steer an A340 through the city</small></button>
+      <button class="chip" type="button" data-travel="walk" aria-pressed="false">🚶 Walk<small>On foot, first person, real streets</small></button>
+      <button class="chip" type="button" data-travel="cam" aria-pressed="false">🎥 Free camera<small>Fly anywhere, no crashes</small></button>
+    </div>
+
+    <h2>World</h2>
+    <label class="toggle"><input type="checkbox" id="trafficToggle" checked> 🛫 Real air traffic <small>live planes in the sky right now (ADS-B data from adsb.lol)</small></label>
 
     <h2>Game</h2>
     <div class="row" id="modeRow">

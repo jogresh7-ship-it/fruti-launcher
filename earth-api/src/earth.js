@@ -558,7 +558,42 @@ route("/country", "Facts about a country: capital, population, area, region, fla
     maxAge: 86400,
   }));
 
-route("/iss", "Where the International Space Station is right now. Data: wheretheiss.at.", "/iss", async () => {
+route("/flights", "Live airplanes near a point: position, altitude, speed, heading, flight number. Data: adsb.lol (ADS-B).",
+  "/flights?lat=40.64&lon=-73.78&radius=50", async (p) => {
+    const { lat, lon } = latLon(p);
+    const radiusKm = num(p, "radius", { min: 1, max: 460, fallback: 50 });
+    const limit = num(p, "limit", { min: 1, max: 300, fallback: 100 });
+    const nm = Math.max(1, Math.round(radiusKm / 1.852));
+    const d = await getJson(`https://api.adsb.lol/v2/lat/${lat}/lon/${lon}/dist/${nm}`, 12000);
+    const FT = 0.3048, KT = 1.852;
+    const flights = (d.ac || [])
+      .filter((a) => Number.isFinite(a.lat) && Number.isFinite(a.lon))
+      .map((a) => {
+        const onGround = a.alt_baro === "ground";
+        const altFt = Number.isFinite(a.alt_geom) ? a.alt_geom : Number.isFinite(a.alt_baro) ? a.alt_baro : 0;
+        const rateFpm = Number.isFinite(a.geom_rate) ? a.geom_rate : Number.isFinite(a.baro_rate) ? a.baro_rate : 0;
+        const km = haversine({ lat, lon }, { lat: a.lat, lon: a.lon }).km;
+        return {
+          id: a.hex, callsign: (a.flight || "").trim() || null, registration: a.r || null, type: a.t || null,
+          category: a.category || null, lat: a.lat, lon: a.lon,
+          altitudeM: onGround ? 0 : round(altFt * FT, 0), onGround,
+          speedKmh: Number.isFinite(a.gs) ? round(a.gs * KT, 0) : null,
+          heading: Number.isFinite(a.track) ? round(a.track, 1) : Number.isFinite(a.true_heading) ? round(a.true_heading, 1) : null,
+          verticalRateMs: round(rateFpm * FT / 60, 1),
+          secondsAgo: Number.isFinite(a.seen_pos) ? round(a.seen_pos, 1) : Number.isFinite(a.seen) ? round(a.seen, 1) : null,
+          distanceKm: round(km, 1),
+        };
+      })
+      .filter((f) => f.secondsAgo === null || f.secondsAgo < 60)
+      .sort((a, b) => a.distanceKm - b.distanceKm)
+      .slice(0, limit);
+    return {
+      body: { count: flights.length, at: new Date().toISOString(), flights, source: "adsb.lol, community ADS-B data (ODbL)" },
+      maxAge: 5,
+    };
+  });
+
+route("/iss","Where the International Space Station is right now. Data: wheretheiss.at.", "/iss", async () => {
   const d = await getJson("https://api.wheretheiss.at/v1/satellites/25544");
   return {
     body: {

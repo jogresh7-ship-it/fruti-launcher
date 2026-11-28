@@ -233,3 +233,25 @@ test("without a database, keys are off and the API still works", async () => {
   assert.equal((await withKeys(new Request("https://x/api/facts"), {}, handle)).status, 200);
   assert.equal((await withKeys(new Request("https://x/api/keys", { method: "POST" }), {}, handle)).status, 503);
 });
+
+test("flights: live aircraft near a point", async () => {
+  mocks["api.adsb.lol"] = { ac: [
+    { hex: "a445f3", flight: "UAL1965 ", r: "N37469", t: "B39M", category: "A3", alt_baro: 5200, alt_geom: 4825, gs: 256.8, track: 27.86, geom_rate: 64, lat: 40.75, lon: -73.9, seen_pos: 0.2 },
+    { hex: "c058cb", flight: "ROU1608 ", t: "A321", alt_baro: 34025, gs: 417.5, track: 197.6, baro_rate: 0, lat: 40.70, lon: -74.5, seen_pos: 1 },
+    { hex: "abc123", flight: "", alt_baro: "ground", gs: 12, track: 90, lat: 40.641, lon: -73.778, seen_pos: 3 },
+    { hex: "old000", alt_baro: 1000, lat: 40.7, lon: -74.0, seen_pos: 300 },
+    { hex: "nopos" },
+  ] };
+  const r = (await get("/api/flights?lat=40.7&lon=-74.0&radius=60")).body;
+  assert.equal(seen.at(-1).pathname, "/v2/lat/40.7/lon/-74/dist/32");
+  assert.equal(r.count, 3); // stale and position-less aircraft are dropped
+  const ual = r.flights.find((f) => f.id === "a445f3");
+  assert.equal(ual.callsign, "UAL1965");
+  assert.equal(ual.altitudeM, 1471); // 4,825 ft (geometric altitude preferred)
+  assert.equal(ual.speedKmh, 476);
+  assert.equal(ual.verticalRateMs, 0.3);
+  const taxiing = r.flights.find((f) => f.id === "abc123");
+  assert.equal(taxiing.onGround, true);
+  assert.equal(taxiing.altitudeM, 0);
+  assert.ok(r.flights[0].distanceKm <= r.flights[1].distanceKm);
+});
