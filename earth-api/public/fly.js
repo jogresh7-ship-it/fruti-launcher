@@ -141,17 +141,79 @@
     }
     return out;
   }
+  // ---------- tiny PNG reader and writer (no canvas: browsers may add noise to canvas reads) ----------
+  async function inflate(bytes) {
+    return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+  }
+  async function deflate(bytes) {
+    return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  }
+  async function decodePNG(buf) {
+    const b = new Uint8Array(buf), dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let pos = 8, w = 0, h = 0, type = 0, depth = 0, interlace = 0;
+    const idat = [];
+    while (pos < b.length) {
+      const len = dv.getUint32(pos), tag = String.fromCharCode(b[pos + 4], b[pos + 5], b[pos + 6], b[pos + 7]);
+      const data = b.subarray(pos + 8, pos + 8 + len);
+      if (tag === "IHDR") { w = dv.getUint32(pos + 8); h = dv.getUint32(pos + 12); depth = data[8]; type = data[9]; interlace = data[12]; }
+      else if (tag === "IDAT") idat.push(data);
+      else if (tag === "IEND") break;
+      pos += 12 + len;
+    }
+    if (depth !== 8 || (type !== 2 && type !== 6) || interlace) throw new Error("unsupported PNG");
+    const ch = type === 6 ? 4 : 3, stride = w * ch;
+    const raw = await inflate(await new Blob(idat).arrayBuffer());
+    const px = new Uint8Array(w * h * 4), cur = new Uint8Array(stride), prev = new Uint8Array(stride);
+    for (let y = 0; y < h; y++) {
+      const f = raw[y * (stride + 1)], row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+      for (let i = 0; i < stride; i++) {
+        const a = i >= ch ? cur[i - ch] : 0, up = prev[i], c = i >= ch ? prev[i - ch] : 0;
+        let v = row[i];
+        if (f === 1) v += a;
+        else if (f === 2) v += up;
+        else if (f === 3) v += (a + up) >> 1;
+        else if (f === 4) { const p = a + up - c, pa = Math.abs(p - a), pb = Math.abs(p - up), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? up : c; }
+        cur[i] = v & 255;
+      }
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4;
+        px[o] = cur[x * ch]; px[o + 1] = cur[x * ch + 1]; px[o + 2] = cur[x * ch + 2]; px[o + 3] = ch === 4 ? cur[x * ch + 3] : 255;
+      }
+      prev.set(cur);
+    }
+    return { w, h, px };
+  }
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function chunk(tag, data) {
+    const out = new Uint8Array(12 + data.length), dv = new DataView(out.buffer);
+    dv.setUint32(0, data.length);
+    for (let i = 0; i < 4; i++) out[4 + i] = tag.charCodeAt(i);
+    out.set(data, 8);
+    let c = 0xffffffff;
+    for (let i = 4; i < 8 + data.length; i++) c = CRC[(c ^ out[i]) & 255] ^ (c >>> 8);
+    dv.setUint32(8 + data.length, (c ^ 0xffffffff) >>> 0);
+    return out;
+  }
+  async function encodePNG(w, h, px) { // RGB, filter "none" on every row
+    const raw = new Uint8Array(h * (w * 3 + 1));
+    for (let y = 0; y < h; y++) {
+      const o = y * (w * 3 + 1);
+      for (let x = 0; x < w; x++) { raw[o + 1 + x * 3] = px[(y * w + x) * 4]; raw[o + 2 + x * 3] = px[(y * w + x) * 4 + 1]; raw[o + 3 + x * 3] = px[(y * w + x) * 4 + 2]; }
+    }
+    const ihdr = new Uint8Array(13), dv = new DataView(ihdr.buffer);
+    dv.setUint32(0, w); dv.setUint32(4, h); ihdr[8] = 8; ihdr[9] = 2;
+    const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", await deflate(raw)), chunk("IEND", new Uint8Array(0))];
+    return new Blob(parts).arrayBuffer();
+  }
+  // Elevation tiles are decoded and re-encoded with the code above, never through a canvas:
+  // Brave, Safari and Firefox's privacy modes add random noise to canvas reads, and one wrong
+  // bit in a terrain tile becomes a cliff hundreds of meters high.
   maplibregl.addProtocol("cleandem", async (params, abort) => {
     const res = await fetch(params.url.replace("cleandem://", "https://"), { signal: abort.signal });
     if (!res.ok) throw new Error(`elevation tile ${res.status}`);
-    const bmp = await createImageBitmap(await res.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
-    const canvas = new OffscreenCanvas(bmp.width, bmp.height);
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(bmp, 0, 0);
-    const img = ctx.getImageData(0, 0, bmp.width, bmp.height);
-    cleanTerrarium(img.data, bmp.width, bmp.height, Number((params.url.match(/terrarium\/(\d+)\//) || [])[1] || 0));
-    ctx.putImageData(img, 0, 0);
-    return { data: await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer() };
+    const { w, h, px } = await decodePNG(await res.arrayBuffer());
+    cleanTerrarium(px, w, h, Number((params.url.match(/terrarium\/(\d+)\//) || [])[1] || 0));
+    return { data: await encodePNG(w, h, px) };
   });
 
   // ---------- state ----------
@@ -699,7 +761,7 @@
     buildings.clear();
     window.EarthFlight3D?.resetTrees();
     camMode = 0; $("plane").style.opacity = 1;
-    $("plane").hidden = travel !== "plane";
+    $("plane").style.visibility = travel === "plane" ? "" : "hidden"; // (hidden= doesn't work on <svg>)
     document.body.dataset.travel = travel;
     $("pauseBtn").style.display = "block";
     const racing = mode === "race" && travel === "plane";
