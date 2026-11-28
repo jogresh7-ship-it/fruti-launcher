@@ -565,6 +565,22 @@ const AIRCRAFT_FEEDS = [
   { name: "adsb.lol (ODbL)", url: (lat, lon, nm) => `https://api.adsb.lol/v2/lat/${lat}/lon/${lon}/dist/${nm}` },
   { name: "airplanes.live", url: (lat, lon, nm) => `https://api.airplanes.live/v2/point/${lat}/${lon}/${nm}` },
   { name: "adsb.fi", url: (lat, lon, nm) => `https://opendata.adsb.fi/api/v2/lat/${lat}/lon/${lon}/dist/${nm}` },
+  // OpenSky uses its own format (a list of value arrays in metres and m/s): turn it into the same shape.
+  { name: "The OpenSky Network",
+    url: (lat, lon, nm) => {
+      const dLat = (nm * 1.852) / 111.32, dLon = dLat / Math.max(0.1, Math.cos((lat * Math.PI) / 180));
+      return `https://opensky-network.org/api/states/all?lamin=${(lat - dLat).toFixed(3)}&lomin=${(lon - dLon).toFixed(3)}&lamax=${(lat + dLat).toFixed(3)}&lomax=${(lon + dLon).toFixed(3)}`;
+    },
+    convert: (d) => ({ ac: (d.states || []).map((s) => ({
+      hex: s[0], flight: s[1], lon: s[5], lat: s[6],
+      alt_baro: s[8] ? "ground" : Number.isFinite(s[7]) ? s[7] / 0.3048 : undefined,
+      alt_geom: Number.isFinite(s[13]) ? s[13] / 0.3048 : undefined,
+      gs: Number.isFinite(s[9]) ? s[9] * 1.94384 : undefined, track: s[10],
+      geom_rate: Number.isFinite(s[11]) ? s[11] * 196.85 : undefined,
+      seen_pos: Number.isFinite(s[3]) && Number.isFinite(d.time) ? Math.max(0, d.time - s[3]) : undefined,
+      category: Number.isInteger(s[17]) ? ["", "", "A1", "A2", "A3", "A4", "A5", "A6", "A7"][s[17]] || undefined : undefined,
+    })) }),
+  },
 ];
 const aircraftCache = new Map();
 async function liveAircraft(lat, lon, nm) {
@@ -574,7 +590,8 @@ async function liveAircraft(lat, lon, nm) {
   let lastError = null;
   for (const feed of AIRCRAFT_FEEDS) {
     try {
-      const data = await getJson(feed.url(lat, lon, nm), 8000);
+      let data = await getJson(feed.url(lat, lon, nm), 8000);
+      if (feed.convert) data = feed.convert(data);
       if (!Array.isArray(data.ac || data.aircraft)) throw new ApiError(502, `${feed.name} sent no aircraft list.`);
       data.source = feed.name;
       if (aircraftCache.size > 500) aircraftCache.clear();

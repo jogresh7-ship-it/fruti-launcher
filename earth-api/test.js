@@ -277,3 +277,31 @@ test("flights: falls back to another feed when one refuses", async () => {
     assert.equal(seen.at(-1).pathname, "/v2/point/51.5/-0.1/16");
   } finally { globalThis.fetch = saved; }
 });
+
+test("flights: OpenSky's format is converted when the other feeds refuse", async () => {
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    seen.push(u);
+    if (u.host === "opensky-network.org") {
+      return new Response(JSON.stringify({ time: 1000, states: [
+        ["abc123", "DLH400  ", "Germany", 995, 999, 8.57, 50.04, 1200, false, 140, 270, -5, null, 1250, "1000", false, 0, 4],
+        ["def456", "", "Germany", 990, 999, 8.55, 50.03, null, true, 8, 90, 0, null, null, null, false, 0, 0],
+      ] }));
+    }
+    return new Response("no", { status: 403 });
+  };
+  try {
+    const r = (await get("/api/flights?lat=50.03&lon=8.56&radius=20")).body;
+    assert.match(r.source, /OpenSky/);
+    const dlh = r.flights.find((f) => f.id === "abc123");
+    assert.equal(dlh.callsign, "DLH400");
+    assert.equal(dlh.altitudeM, 1250);
+    assert.equal(dlh.speedKmh, 504);
+    assert.equal(dlh.verticalRateMs, -5);
+    assert.equal(dlh.secondsAgo, 5);
+    assert.equal(dlh.category, "A3");
+    assert.equal(r.flights.find((f) => f.id === "def456").onGround, true);
+    assert.ok(seen.at(-1).searchParams.get("lamin") < 50.05 && seen.at(-1).searchParams.get("lamax") > 50.05);
+  } finally { globalThis.fetch = saved; }
+});
